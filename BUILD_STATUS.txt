@@ -1,0 +1,3 @@
+Build status: SOURCE PROJECT ONLY
+
+No APK is included. The current execution environment has Java but no Android SDK, no Gradle executable, and no Gradle wrapper distribution, so an APK cannot be compiled or tested here.
