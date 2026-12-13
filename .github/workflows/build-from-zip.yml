@@ -39,6 +39,9 @@ jobs:
           echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
           echo "Android project: $PROJECT_ROOT"
 
+          # Add the loop toggle to the Quest app before packaging/building.
+          python3 "$GITHUB_WORKSPACE/scripts/enable_loop_mode.py" "$PROJECT_ROOT"
+
           # Repackage a fresh, clean source ZIP from the extracted project.
           cd "$PROJECT_ROOT"
           zip -qr "$GITHUB_WORKSPACE/SoundDeckVR_Source.zip" . \
