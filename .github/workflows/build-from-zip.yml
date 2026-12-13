@@ -21,38 +21,32 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK 37
+      - name: Install Android SDK 36
         shell: bash
         run: |
-          set -euo pipefail
+          set -e
 
-          echo "Accepting Android SDK licenses..."
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
 
-          printf 'y\n%.0s' {1..100} | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-          echo "Installing Android SDK 37..."
-
-          sdkmanager \
-            "platforms;android-37" \
-            "build-tools;36.0.0"
-
-          echo "Verifying Android SDK installation..."
-
-          test -d "$ANDROID_SDK_ROOT/platforms/android-37"
+          test -d "$ANDROID_SDK_ROOT/platforms/android-36"
           test -d "$ANDROID_SDK_ROOT/build-tools/36.0.0"
 
-          echo "Android SDK installation successful!"
+          echo "Android SDK 36 installed successfully!"
 
       - name: Extract SoundDeck VR project
         shell: bash
@@ -71,14 +65,18 @@ jobs:
           cp -a _sounddeck_source/SoundDeckVR/. .
 
           test -f settings.gradle.kts
-          test -d app
+          test -f app/build.gradle.kts
 
-          echo "SoundDeck VR project extracted successfully!"
+          sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
+
+          grep -q 'compileSdk = 36' app/build.gradle.kts
+
+          echo "Project extracted successfully!"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.7.0'
+          gradle-version: '9.5.0'
 
       - name: Build SoundDeck VR APK
         shell: bash
@@ -92,7 +90,7 @@ jobs:
           echo "APK successfully generated!"
 
       - name: Upload SoundDeck VR APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: SoundDeckVR-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
