@@ -1,187 +1,125 @@
-name: Build Soundboard APK from ZIP
+name: Build SoundDeckVR APK
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "*.zip"
-      - "**/*.zip"
-      - ".github/workflows/build-from-zip.yml"
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build and Inspect Soundboard
+    name: Build SoundDeckVR
     runs-on: ubuntu-latest
-    timeout-minutes: 45
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v6
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
-
-      - name: Verify Android SDK
-        run: |
-          java -version
-          sdkmanager --version
-          adb version
-
-      - name: Extract and inspect project ZIP
-        id: inspect
+      - name: Extract Android Project ZIP
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP_FILE=$(find "$GITHUB_WORKSPACE" \
-            -type f \
-            -iname "*.zip" \
-            -not -path "*/.git/*" \
-            -print -quit)
+          echo "Searching for SoundDeckVR project..."
 
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found!"
+          ZIP_PATH="$(find "$GITHUB_WORKSPACE" -type f \
+            -iname 'SoundDeckVR_VirtuMic_GitHub_Build.zip' \
+            -not -path '*/.git/*' -print -quit || true)"
+
+          if [ -z "$ZIP_PATH" ]; then
+            ZIP_PATH="$(find "$GITHUB_WORKSPACE" -type f \
+              -iname '*.zip' \
+              -not -path '*/.git/*' -print -quit || true)"
+          fi
+
+          if [ -z "$ZIP_PATH" ]; then
+            echo "ERROR: No project ZIP found!"
             exit 1
           fi
 
-          echo "Found ZIP: $ZIP_FILE"
+          echo "Found project: $ZIP_PATH"
 
-          EXTRACT_DIR="$RUNNER_TEMP/soundboard-project"
+          PROJECT_DIR="$GITHUB_WORKSPACE/_sounddeck_extracted"
 
-          mkdir -p "$EXTRACT_DIR"
+          rm -rf "$PROJECT_DIR"
+          mkdir -p "$PROJECT_DIR"
 
-          unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
+          echo "Extracting project..."
 
-          REPORT="$GITHUB_WORKSPACE/zip-inspection.txt"
+          unzip -q "$ZIP_PATH" -d "$PROJECT_DIR"
 
-          {
-            echo "======================================"
-            echo "SOUNDBOARD ZIP INSPECTION"
-            echo "======================================"
-            echo ""
-            echo "ZIP FILE:"
-            echo "$ZIP_FILE"
-            echo ""
-            echo "ZIP CONTENTS:"
-            echo "--------------------------------------"
-            unzip -Z1 "$ZIP_FILE"
-            echo ""
-            echo "BUILD FILES:"
-            echo "--------------------------------------"
+          echo "Searching for Gradle wrapper..."
 
-            find "$EXTRACT_DIR" -type f \( \
-              -name "gradlew" -o \
-              -name "gradle-wrapper.properties" -o \
-              -name "settings.gradle" -o \
-              -name "settings.gradle.kts" -o \
-              -name "build.gradle" -o \
-              -name "build.gradle.kts" -o \
-              -name "AndroidManifest.xml" -o \
-              -name "pom.xml" \
-            \) -print
+          GRADLEW_PATH="$(find "$PROJECT_DIR" \
+            -type f -name gradlew -print -quit || true)"
 
-            echo ""
-            echo "ANDROID SOURCE FILES:"
-            echo "--------------------------------------"
-
-            find "$EXTRACT_DIR" -type f \( \
-              -name "*.java" -o \
-              -name "*.kt" -o \
-              -name "*.xml" \
-            \) -print | sed -n '1,200p'
-
-            echo ""
-            echo "======================================"
-            echo "END OF INSPECTION"
-            echo "======================================"
-          } > "$REPORT"
-
-          cat "$REPORT"
-
-          GRADLEW=$(find "$EXTRACT_DIR" \
-            -type f \
-            -name gradlew \
-            -print -quit)
-
-          if [ -n "$GRADLEW" ]; then
-            PROJECT_DIR=$(dirname "$GRADLEW")
-
-            echo "gradle_wrapper=true" >> "$GITHUB_OUTPUT"
-            echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-
-            echo "Gradle wrapper found!"
-          else
-            echo "gradle_wrapper=false" >> "$GITHUB_OUTPUT"
-            echo "project_dir=$EXTRACT_DIR" >> "$GITHUB_OUTPUT"
-
-            echo "No Gradle wrapper found."
-            echo "The ZIP inspection report will be uploaded."
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "ERROR: No gradlew file found inside extracted ZIP."
+            echo "The Android project must include its Gradle wrapper."
+            exit 1
           fi
 
+          PROJECT_ROOT="$(dirname "$GRADLEW_PATH")"
+
+          chmod +x "$GRADLEW_PATH"
+
+          echo "Android project: $PROJECT_ROOT"
+
+          echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
       - name: Set up Gradle
-        if: steps.inspect.outputs.gradle_wrapper == 'true'
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
 
       - name: Build Soundboard APK
-        if: steps.inspect.outputs.gradle_wrapper == 'true'
-        working-directory: ${{ steps.inspect.outputs.project_dir }}
-        run: |
-          set -e
-
-          chmod +x gradlew
-
-          ./gradlew --no-daemon --stacktrace assembleDebug
-
-      - name: Collect APK files
-        if: always()
         shell: bash
-        env:
-          PROJECT_DIR: ${{ steps.inspect.outputs.project_dir }}
         run: |
           set -euo pipefail
 
-          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+          cd "$PROJECT_ROOT"
 
-          if [ -n "$PROJECT_DIR" ] && [ -d "$PROJECT_DIR" ]; then
-            find "$PROJECT_DIR" \
-              -type f \
-              -name "*.apk" \
-              -print0 |
-            while IFS= read -r -d '' APK; do
-              cp "$APK" "$GITHUB_WORKSPACE/apk-output/"
-              echo "Collected: $APK"
-            done
+          echo "Building SoundDeckVR..."
+
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            --console=plain \
+            assembleDebug
+
+          echo "Searching for generated APK..."
+
+          APK_SOURCE="$(find "$PROJECT_ROOT" \
+            -type f \
+            -path '*/build/outputs/apk/debug/*.apk' \
+            -print -quit)"
+
+          if [ -z "$APK_SOURCE" ]; then
+            echo "ERROR: APK was not generated!"
+            exit 1
           fi
 
-          echo "APK collection finished."
+          cp "$APK_SOURCE" "$GITHUB_WORKSPACE/SoundDeckVR.apk"
 
-          ls -lh "$GITHUB_WORKSPACE/apk-output/" || true
+          echo "APK successfully created!"
+          ls -lh "$GITHUB_WORKSPACE/SoundDeckVR.apk"
 
-      - name: Upload ZIP inspection report
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Upload SoundDeckVR APK
+        uses: actions/upload-artifact@v7
         with:
-          name: Soundboard-ZIP-Inspection
-          path: zip-inspection.txt
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload Soundboard APK
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Soundboard-APK
-          path: apk-output/*.apk
-          if-no-files-found: ignore
-          retention-days: 14
+          path: SoundDeckVR.apk
+          archive: false
+          if-no-files-found: error
