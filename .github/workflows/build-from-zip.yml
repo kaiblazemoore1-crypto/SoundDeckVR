@@ -1,70 +1,16 @@
-name: Build SoundDeck VR APK from ZIP
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-
-permissions:
-  contents: read
-
-concurrency:
-  group: sounddeckvr-zip-build-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  build:
-    name: Build debug APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Extract SoundDeck VR project
-        run: |
-          test -f SoundDeckVR_VirtuMic_GitHub_Build.zip
-          mkdir -p _sounddeck_source
-          unzip -q SoundDeckVR_VirtuMic_GitHub_Build.zip -d _sounddeck_source
-          test -f _sounddeck_source/SoundDeckVR/settings.gradle.kts
-          cp -a _sounddeck_source/SoundDeckVR/. .
-          test -f settings.gradle.kts
-          test -d app
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
       - name: Install Android SDK 37.0
         shell: bash
         run: |
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+
           sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
-          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+
+          if [ ! -d "$SDK_ROOT/platforms/android-37" ] && [ -d "$SDK_ROOT/platforms/android-37.0" ]; then
             ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
           fi
+
           test -d "$SDK_ROOT/platforms/android-37"
-
-      - name: Set up Gradle 9.7.0
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.7.0'
-
-      - name: Build debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: SoundDeckVR-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
