@@ -15,7 +15,7 @@ A push to `main` also starts the build automatically.
 
 ## VR feature direction
 
-The VR build retains the headset-oriented floating soundboard interface and VR audio integration. The mobile project is the feature reference for sound imports, recording, multiple boards, favorites, color customization, search, master volume, and Stop All.
+The VR build retains the headset-oriented floating soundboard interface and VR audio integration. The mobile project is the feature reference for sound imports, recording, multiple boards, favorites, color customization, search, master volume, and Stop All. The VR build also includes a **Loop** toggle: turn LOOP ON, tap a sound to repeat it continuously, then turn LOOP OFF to finish the current play without repeating again.
 
 ## Audio routing notice
 
