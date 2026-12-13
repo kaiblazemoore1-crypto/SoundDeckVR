@@ -1,16 +1,100 @@
-      - name: Install Android SDK 37.0
+name: Build SoundDeck VR APK from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sounddeckvr-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build SoundDeck VR APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 37
         shell: bash
         run: |
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
+          set -euo pipefail
 
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+          echo "Accepting Android SDK licenses..."
 
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          printf 'y\n%.0s' {1..100} | sdkmanager --licenses >/dev/null
 
-          if [ ! -d "$SDK_ROOT/platforms/android-37" ] && [ -d "$SDK_ROOT/platforms/android-37.0" ]; then
-            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
-          fi
+          echo "Installing Android SDK 37..."
 
-          test -d "$SDK_ROOT/platforms/android-37"
+          sdkmanager \
+            "platforms;android-37" \
+            "build-tools;36.0.0"
+
+          echo "Verifying Android SDK installation..."
+
+          test -d "$ANDROID_SDK_ROOT/platforms/android-37"
+          test -d "$ANDROID_SDK_ROOT/build-tools/36.0.0"
+
+          echo "Android SDK installation successful!"
+
+      - name: Extract SoundDeck VR project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f SoundDeckVR_VirtuMic_GitHub_Build.zip
+
+          mkdir -p _sounddeck_source
+
+          unzip -q SoundDeckVR_VirtuMic_GitHub_Build.zip \
+            -d _sounddeck_source
+
+          test -f _sounddeck_source/SoundDeckVR/settings.gradle.kts
+
+          cp -a _sounddeck_source/SoundDeckVR/. .
+
+          test -f settings.gradle.kts
+          test -d app
+
+          echo "SoundDeck VR project extracted successfully!"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+
+      - name: Build SoundDeck VR APK
+        shell: bash
+        run: |
+          gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          echo "APK successfully generated!"
+
+      - name: Upload SoundDeck VR APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: SoundDeckVR-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
