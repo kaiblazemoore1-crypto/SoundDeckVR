@@ -447,8 +447,8 @@ gradle_files = list(root.rglob("app/build.gradle.kts"))
 if len(gradle_files) == 1:
     gradle = gradle_files[0]
     text = gradle.read_text(encoding="utf-8")
-    text = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 6", text, count=1)
-    text = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.2.3"', text, count=1)
+    text = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 7", text, count=1)
+    text = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.2.4"', text, count=1)
     gradle.write_text(text, encoding="utf-8")
 
 readme = root / "README.md"
