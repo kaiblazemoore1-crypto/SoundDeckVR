@@ -443,12 +443,167 @@ main_source = main_source.replace(
 activity.write_text(main_source, encoding="utf-8")
 
 
+
+# Capture the exact Quest AudioPolicy rejection reason over the already-paired
+# Wireless ADB channel. AudioManager returns only generic ERROR (-1) to VirtuMic.
+main_source = activity.read_text(encoding="utf-8")
+
+if "private suspend fun collectAudioPolicyDiagnostics" not in main_source:
+    main_source = main_source.replace(
+        "            var newlyDeployedHandle: VMicHandle? = null\n",
+        "            var newlyDeployedHandle: VMicHandle? = null\n" +
+        "            var pairingForDiagnostics: AdbPairing? = null\n",
+        1
+    )
+
+pairing_assignment = "                    ).also { adbPairing = it }\n"
+if pairing_assignment in main_source:
+    main_source = main_source.replace(
+        pairing_assignment,
+        pairing_assignment + "                    pairingForDiagnostics = pairing\n",
+        1
+    )
+elif "pairingForDiagnostics = pairing" not in main_source:
+    raise SystemExit("Could not find ADBeesh pairing assignment for diagnostics")
+
+main_source = main_source.replace(
+    "            } catch (error: Exception) {\n                withContext(Dispatchers.IO) {",
+    "            } catch (error: Exception) {\n" +
+    "                val audioDiagnostics = collectAudioPolicyDiagnostics(pairingForDiagnostics ?: adbPairing, session)\n" +
+    "                withContext(Dispatchers.IO) {",
+    1
+)
+
+old_dialog = """                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Couldn't connect the virtual microphone")
+                    .setMessage(
+                        (error.message ?: error.javaClass.simpleName) +
+                            "\\n\\nCheck Wireless Debugging, the pairing notification, and Android 13+ support. This method uses ADB shell identity, not root. An AudioPolicy registration error (-1) happens after the ADB pairing step. Check that no other app is holding a Shellom or ADB instrumentation session, then restart the Quest and try again. Changing the pairing code or port will not fix an AudioPolicy registration failure. Even a successful registration does not guarantee every game selects the virtual input."
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+"""
+new_dialog = """                val errorMessage =
+                    (error.message ?: error.javaClass.simpleName) +
+                        "\\n\\nWireless debugging and pairing are separate from Android AudioPolicy registration. " +
+                        "This build collected the Quest permissions and AudioPolicy log entries below. " +
+                        "A successful ADB connection does not by itself prove that the virtual mic was registered." +
+                        "\\n\\nQuest audio diagnostics:\\n" + audioDiagnostics
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Couldn't connect the virtual microphone")
+                    .setMessage(errorMessage)
+                    .setNeutralButton("COPY DETAILS") { _, _ ->
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SoundDeck VR diagnostics", errorMessage))
+                        toast("Quest diagnostics copied")
+                    }
+                    .setPositiveButton("OK", null)
+                    .show()
+"""
+if old_dialog in main_source:
+    main_source = main_source.replace(old_dialog, new_dialog, 1)
+elif "Quest diagnostics copied" not in main_source:
+    raise SystemExit("Could not locate current virtual microphone error dialog")
+
+diagnostic_method = r"""
+    /**
+     * Retrieves system audio-policy rejection logs using the paired ADB shell.
+     * The regular app process cannot read protected system log buffers, but the
+     * already-authorized wireless ADB shell can. Only audio-policy/permission
+     * lines are shown; pairing keys and pairing codes are never included.
+     */
+    private suspend fun collectAudioPolicyDiagnostics(
+        pairing: AdbPairing?,
+        previousSession: com.indidevs.android.adbeesh.runtime.AdbSession?
+    ): String = withContext(Dispatchers.IO) {
+        var diagnosticSession = previousSession?.takeIf {
+            runCatching { it.isAlive() }.getOrDefault(false)
+        }
+        val openedHere: Boolean
+        if (diagnosticSession == null && pairing != null) {
+            diagnosticSession = runCatching {
+                pairing.openSession(timeoutMs = 7_000L)
+            }.getOrNull()
+            openedHere = diagnosticSession != null
+        } else {
+            openedHere = false
+        }
+
+        val activeSession = diagnosticSession
+        if (activeSession == null) {
+            return@withContext buildString {
+                append("Android: ").append(Build.VERSION.RELEASE)
+                append(" (API ").append(Build.VERSION.SDK_INT).append("), ")
+                append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
+                append("ADB diagnostics unavailable: could not reopen the paired wireless session.")
+                append("\nThe previous session may have closed after Shellom adopted its identity.")
+            }
+        }
+
+        try {
+            val shellId = runCatching { activeSession.shell("id").output.trim() }
+                .getOrDefault("unavailable")
+            val modifyPermission = runCatching {
+                activeSession.shell("pm check-permission android.permission.MODIFY_AUDIO_ROUTING com.android.shell").output.trim()
+            }.getOrDefault("unavailable")
+            val capturePermission = runCatching {
+                activeSession.shell("pm check-permission android.permission.CAPTURE_AUDIO_OUTPUT com.android.shell").output.trim()
+            }.getOrDefault("unavailable")
+
+            val logOutput = runCatching {
+                activeSession.shell("logcat -d -t 900").output
+            }.getOrDefault("")
+            val relevantLines = logOutput.lineSequence()
+                .filter { line ->
+                    line.contains("AudioPolicy", ignoreCase = true) ||
+                    line.contains("registerAudioPolicy", ignoreCase = true) ||
+                    line.contains("MODIFY_AUDIO_ROUTING", ignoreCase = true) ||
+                    line.contains("CAPTURE_AUDIO_OUTPUT", ignoreCase = true) ||
+                    line.contains("permission denied", ignoreCase = true) ||
+                    line.contains("Permission Denial", ignoreCase = true) ||
+                    line.contains("AS.AudioService", ignoreCase = true)
+                }
+                .takeLast(18)
+                .toList()
+
+            buildString {
+                append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
+                append("Android: ").append(Build.VERSION.RELEASE)
+                    .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+                append("ADB identity: ").append(shellId).append('\n')
+                append("Shell MODIFY_AUDIO_ROUTING: ").append(modifyPermission).append('\n')
+                append("Shell CAPTURE_AUDIO_OUTPUT: ").append(capturePermission).append('\n')
+                append("Shellom status: ").append(shellProvider?.status?.value?.name ?: "not available").append('\n')
+                if (relevantLines.isEmpty()) {
+                    append("AudioPolicy log: no matching entries were exposed in the recent system log buffer.")
+                } else {
+                    append("Recent AudioPolicy log entries:\n")
+                    relevantLines.forEach { append(it).append('\n') }
+                }
+            }
+        } finally {
+            if (openedHere) {
+                runCatching { activeSession.close() }
+            }
+        }
+    }
+
+"""
+if "private suspend fun collectAudioPolicyDiagnostics" not in main_source:
+    method_anchor = "    private fun updateMicrophoneStatus(message: String, connected: Boolean) {"
+    if method_anchor not in main_source:
+        raise SystemExit("Could not find insertion point for Quest diagnostic helper")
+    main_source = main_source.replace(method_anchor, diagnostic_method + method_anchor, 1)
+
+activity.write_text(main_source, encoding="utf-8")
+
+
 gradle_files = list(root.rglob("app/build.gradle.kts"))
 if len(gradle_files) == 1:
     gradle = gradle_files[0]
     text = gradle.read_text(encoding="utf-8")
-    text = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 7", text, count=1)
-    text = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.2.4"', text, count=1)
+    text = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 8", text, count=1)
+    text = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.2.5"', text, count=1)
     gradle.write_text(text, encoding="utf-8")
 
 readme = root / "README.md"
