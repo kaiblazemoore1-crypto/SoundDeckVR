@@ -390,10 +390,10 @@ elif "UP TO 4X BOOST" not in main_source:
 # The synchronized set must be locked while creating an iterator snapshot.
 # Audio playback jobs add/remove tracks from IO dispatchers while the UI slider
 # can update volume on the main thread.
-track_snapshot_old = "                    activeTracks.toList().forEach { track ->\\n"
+track_snapshot_old = "                    activeTracks.toList().forEach { track ->\n"
 track_snapshot_new = (
-    "                    val activeTrackSnapshot = synchronized(activeTracks) { activeTracks.toList() }\\n"
-    "                    activeTrackSnapshot.forEach { track ->\\n"
+    "                    val activeTrackSnapshot = synchronized(activeTracks) { activeTracks.toList() }\n"
+    "                    activeTrackSnapshot.forEach { track ->\n"
 )
 if track_snapshot_old in main_source:
     main_source = main_source.replace(track_snapshot_old, track_snapshot_new, 1)
@@ -535,12 +535,12 @@ pcm = pcm.replace(
 
 # A blocking AudioTrack write can transiently return zero. Yield instead of
 # busy-spinning so Stop All and other coroutines remain responsive.
-zero_write_old = "            if (written == 0) continue\\n"
+zero_write_old = "            if (written == 0) continue\n"
 zero_write_new = (
-    "            if (written == 0) {\\n"
-    "                kotlinx.coroutines.yield()\\n"
-    "                continue\\n"
-    "            }\\n"
+    "            if (written == 0) {\n"
+    "                kotlinx.coroutines.yield()\n"
+    "                continue\n"
+    "            }\n"
 )
 if zero_write_old in pcm:
     pcm = pcm.replace(zero_write_old, zero_write_new, 1)
