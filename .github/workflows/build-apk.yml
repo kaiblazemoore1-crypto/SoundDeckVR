@@ -53,10 +53,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p _source
-          for part in 00 01 02 03 04; do
+          for part in 00 01 02 03 04 05; do
             test -s "source_parts/SoundDeckVR_Source.part${part}"
           done
-          cat source_parts/SoundDeckVR_Source.part{00,01,02,03,04} > SoundDeckVR_Source.tar.xz
+          cat source_parts/SoundDeckVR_Source.part{00,01,02,03,04,05} > SoundDeckVR_Source.tar.xz
           xz -t SoundDeckVR_Source.tar.xz
           tar -xJf SoundDeckVR_Source.tar.xz -C _source
           PROJECT_DIR="$(find _source -type f -name settings.gradle.kts -print -quit | xargs dirname)"
