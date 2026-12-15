@@ -10,7 +10,7 @@ Standalone Meta Quest soundboard app built from the SoundDeck mobile/VR codebase
 - The microphone is marked ready only after VirtuMic successfully creates an injection track.
 
 ## Build and tests
-The complete Android Studio project is stored in `SoundDeckVR_Source.zip`. The GitHub Actions workflow extracts it, runs project checks and JVM unit tests, builds a debug APK, checks the APK package metadata, and uploads `SoundDeckVR.apk`.
+The complete Android Studio project is stored in `SoundDeckVR_Source.tar.xz`. The GitHub Actions workflow extracts it, runs project checks and JVM unit tests, builds a debug APK, checks the APK package metadata, and uploads `SoundDeckVR.apk`.
 
 Open **Actions → Build SoundDeck VR APK** to view the latest build and download its artifact.
 
