@@ -166,8 +166,8 @@ private class SoundDeckManualPairingCodeProvider(
                 lateinit var portButton: Button
                 lateinit var codeButton: Button
                 fun refreshFields() {
-                    portButton.text = "PAIRING PORT\\n" + enteredPort
-                    codeButton.text = "SIX-DIGIT CODE\\n" +
+                    portButton.text = "PAIRING PORT\n" + enteredPort
+                    codeButton.text = "SIX-DIGIT CODE\n" +
                         if (enteredCode.isEmpty()) "------" else enteredCode
                     portButton.background = cardBackground(editingPort)
                     codeButton.background = cardBackground(!editingPort)
@@ -303,7 +303,7 @@ private class SoundDeckManualPairingCodeProvider(
                                 errorLabel.text = "Quest pairing port detected: " + port +
                                     ". Enter that exact port."
                             }
-                            !enteredCode.matches(Regex("\\\\d{6}")) -> {
+                            !enteredCode.matches(Regex("\\d{6}")) -> {
                                 editingPort = false
                                 refreshFields()
                                 errorLabel.text = "Enter all six digits of the pairing code."
