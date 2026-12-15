@@ -412,6 +412,50 @@ if "encoding, volume().coerceIn(0f, 4f)" not in pcm:
 pcm_file.write_text(pcm, encoding="utf-8")
 
 
+
+# VirtuMic-compatible audio source presets.
+# VirtuMic Core's documented integration uses MIC + DEFAULT. VOICE_COMMUNICATION
+# capture has additional policy restrictions on Android and can make a combined
+# loopback policy fail registration on devices such as Quest.
+main_source = activity.read_text(encoding="utf-8")
+preset_pattern = (
+    r"presets\s*=\s*intArrayOf\(\s*"
+    r"MediaRecorder\.AudioSource\.MIC\s*,\s*"
+    r"MediaRecorder\.AudioSource\.DEFAULT\s*,\s*"
+    r"MediaRecorder\.AudioSource\.VOICE_COMMUNICATION\s*"
+    r"\)"
+)
+main_source, preset_replacements = re.subn(
+    preset_pattern,
+    "presets = intArrayOf(\\n                        MediaRecorder.AudioSource.MIC,\\n                        MediaRecorder.AudioSource.DEFAULT\\n                    )",
+    main_source,
+    count=1
+)
+if preset_replacements == 0 and "MediaRecorder.AudioSource.VOICE_COMMUNICATION" in main_source:
+    raise SystemExit("Found VOICE_COMMUNICATION but could not safely replace the VirtuMic preset block")
+
+# Distinguish an ADB pairing failure from an AudioPolicy registration rejection.
+old_catch_message = (
+    '"\\\\n\\\\nCheck Wireless Debugging, the pairing notification, and Android 13+ support. '
+    'This method uses ADB shell identity, not root. Successful connection only means the VirtuMic engine started; '
+    'it does not guarantee that every Quest game selects the virtual input."'
+)
+new_catch_message = (
+    '"\\\\n\\\\nIf the message above says \\\'Failed to register unified loopback audio policy: -1\\\', '
+    'ADB pairing has already progressed to VirtuMic audio setup. Android refused the AudioPolicy registration. '
+    'SoundDeck now uses VirtuMic\\'s documented MIC + DEFAULT presets. Confirm Android 13+, stop any other app '
+    'currently using Shellom / ADB instrumentation, and restart the Quest before trying again. '
+    'Changing the pairing code or port will not fix an AudioPolicy registration failure. '
+    'A successful registration still does not guarantee every game selects the virtual input."'
+)
+if old_catch_message in main_source:
+    main_source = main_source.replace(old_catch_message, new_catch_message, 1)
+elif "Changing the pairing code or port will not fix an AudioPolicy registration failure." not in main_source:
+    raise SystemExit("Could not locate the existing generic microphone pairing error text")
+
+activity.write_text(main_source, encoding="utf-8")
+
+
 gradle_files = list(root.rglob("app/build.gradle.kts"))
 if len(gradle_files) == 1:
     gradle = gradle_files[0]
