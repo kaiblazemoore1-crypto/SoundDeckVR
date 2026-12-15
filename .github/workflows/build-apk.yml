@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sounddeckvr-apk-main
+  cancel-in-progress: true
+
 jobs:
   test-and-build:
     name: Check, test, and build Quest APK
@@ -60,6 +64,24 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Using Android project: $PROJECT_DIR"
 
+      - name: Configure Maven Central mirror for CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$PROJECT_DIR" <<'PY'
+          from pathlib import Path
+          import sys
+
+          project = Path(sys.argv[1])
+          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
+          for relative in ("settings.gradle.kts", "build.gradle.kts"):
+              path = project / relative
+              source = path.read_text()
+              source = source.replace("        mavenCentral()", f"        {mirror}\\n        mavenCentral()")
+              path.write_text(source)
+          print("Configured Google-hosted Maven Central mirror before Maven Central fallback.")
+          PY
+
       - name: Run source and feature checks
         run: python3 "$PROJECT_DIR/scripts/check_project.py"
 
@@ -68,14 +90,26 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace --console=plain testDebugUnitTest
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --stacktrace --console=plain testDebugUnitTest; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
 
       - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace --console=plain assembleDebug
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --stacktrace --console=plain assembleDebug; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
           APK_SOURCE="$PWD/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_SOURCE"
           cp "$APK_SOURCE" "$GITHUB_WORKSPACE/SoundDeckVR.apk"
