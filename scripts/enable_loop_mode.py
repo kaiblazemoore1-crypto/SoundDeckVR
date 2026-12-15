@@ -563,8 +563,8 @@ diagnostic_method = r"""
                     line.contains("Permission Denial", ignoreCase = true) ||
                     line.contains("AS.AudioService", ignoreCase = true)
                 }
-                .takeLast(18)
                 .toList()
+                .takeLast(18)
 
             buildString {
                 append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
