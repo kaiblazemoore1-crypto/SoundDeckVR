@@ -163,17 +163,17 @@ private class SoundDeckManualPairingCodeProvider(
                     gravity = Gravity.CENTER
                 }
 
-                lateinit var portButton: Button
-                lateinit var codeButton: Button
+                val portButton = Button(activity)
+                val codeButton = Button(activity)
                 fun refreshFields() {
-                    portButton.text = "PAIRING PORT\n" + enteredPort
-                    codeButton.text = "SIX-DIGIT CODE\n" +
+                    portButton.text = "PAIRING PORT\\n" + enteredPort
+                    codeButton.text = "SIX-DIGIT CODE\\n" +
                         if (enteredCode.isEmpty()) "------" else enteredCode
                     portButton.background = cardBackground(editingPort)
                     codeButton.background = cardBackground(!editingPort)
                 }
 
-                portButton = Button(activity).apply {
+                portButton.apply {
                     textSize = 18f
                     isAllCaps = false
                     setTextColor(Color.WHITE)
@@ -183,7 +183,7 @@ private class SoundDeckManualPairingCodeProvider(
                         refreshFields()
                     }
                 }
-                codeButton = Button(activity).apply {
+                codeButton.apply {
                     textSize = 18f
                     isAllCaps = false
                     setTextColor(Color.WHITE)
