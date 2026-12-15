@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply SoundDeckVR's Quest loop-mode feature to the Android source archive."""
 from pathlib import Path
+import re
 import sys
 
 root = Path(sys.argv[1]).resolve()
@@ -219,6 +220,196 @@ if "private class SoundDeckManualPairingCodeProvider" not in main_source:
     main_source = main_source.rstrip() + "\n" + provider_class + "\n"
 
 activity.write_text(main_source, encoding="utf-8")
+
+
+
+# Match the mobile playback pipeline while keeping the headset-oriented VR UI.
+main_source = activity.read_text(encoding="utf-8")
+main_source = main_source.replace(
+    "import kotlinx.coroutines.cancel\n",
+    "import kotlinx.coroutines.cancel\nimport kotlinx.coroutines.async\nimport kotlinx.coroutines.coroutineScope\n",
+    1
+)
+main_source = main_source.replace(
+    "    private var globalVolume = 0.85f\n    @Volatile private var loopEnabled = false\n",
+    "    @Volatile private var globalVolume = 4.0f\n" +
+    "    @Volatile private var outputVolume = 0.85f\n" +
+    "    @Volatile private var loopEnabled = false\n",
+    1
+)
+
+old_volume_listener = """            max = 100
+            progress = 85
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(98, 230, 197))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(98, 230, 197))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    globalVolume = progress / 100f
+                    __OLD_LABEL__
+                }
+"""
+old_volume_listener = old_volume_listener.replace("__OLD_LABEL__", 'volumeLabel.text = "MASTER  " + "$" + "{progress}%"')
+new_volume_listener = """            max = 1000
+            progress = 850
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(98, 230, 197))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(98, 230, 197))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    // Keep the 4x PCM boost active, and change tracks already in flight.
+                    globalVolume = 4.0f
+                    outputVolume = progress / 1000f
+                    activeTracks.toList().forEach { track ->
+                        try { track.setVolume(outputVolume) } catch (_: Exception) { }
+                    }
+                    volumeLabel.text = "MASTER  " + progress + " / 1000  •  LIVE VOLUME • UP TO 4X BOOST"
+                }
+"""
+if old_volume_listener in main_source:
+    main_source = main_source.replace(old_volume_listener, new_volume_listener, 1)
+elif "UP TO 4X BOOST" not in main_source:
+    raise SystemExit("Could not find VR master volume slider to adapt it to mobile controls")
+
+speaker_playback = r"""
+    private fun createSpeakerPlaybackTrack(): AudioTrack {
+        val sampleRate = 48_000
+        val minimumBuffer = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minimumBuffer <= 0) {
+            throw IllegalStateException("Android could not create a speaker audio buffer: " + minimumBuffer)
+        }
+        val attributes = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        return AudioTrack.Builder()
+            .setAudioAttributes(attributes)
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(maxOf(minimumBuffer * 2, 16 * 1024))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
+    private fun playPad(pad: SoundPad) {
+        val file = File(filesDir, "sounds/" + pad.fileName)
+        if (!file.isFile || file.length() <= 0L) {
+            toast("Sound file is missing or empty")
+            return
+        }
+
+        // Speaker playback is independent from Wireless Debugging. When the
+        // virtual microphone is connected, mirror the same sound to both routes.
+        val handle = virtualMicHandle
+        val job = appScope.launch {
+            var speakerTrack: AudioTrack? = null
+            var microphoneTrack: AudioTrack? = null
+            try {
+                val localTrack = withContext(Dispatchers.IO) { createSpeakerPlaybackTrack() }
+                speakerTrack = localTrack
+                activeTracks.add(localTrack)
+                localTrack.setVolume(outputVolume)
+                localTrack.play()
+
+                if (handle != null) {
+                    microphoneTrack = try {
+                        withContext(Dispatchers.IO) { handle.createManualTrack() }
+                    } catch (error: Exception) {
+                        toast("Playing in the headset; microphone route failed: " + (error.message ?: "unknown error"))
+                        null
+                    }
+                    microphoneTrack?.let { track ->
+                        activeTracks.add(track)
+                        track.setVolume(outputVolume)
+                        track.play()
+                    }
+                    if (microphoneTrack == null) {
+                        toast("Playing in the headset. Reconnect the virtual microphone to send sounds to voice chat.")
+                    }
+                }
+
+                do {
+                    coroutineScope {
+                        val speakerPlayback = async(Dispatchers.IO) {
+                            PcmAudioStreamer.stream(file, localTrack) { globalVolume }
+                        }
+                        val microphonePlayback = microphoneTrack?.let { track ->
+                            async(Dispatchers.IO) {
+                                PcmAudioStreamer.stream(file, track) { globalVolume }
+                            }
+                        }
+                        speakerPlayback.await()
+                        microphonePlayback?.await()
+                    }
+                } while (loopEnabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                toast("Sound playback failed: " + (error.message ?: "unknown error"))
+            } finally {
+                listOfNotNull(speakerTrack, microphoneTrack).forEach { activeTrack ->
+                    activeTracks.remove(activeTrack)
+                    withContext(Dispatchers.IO) {
+                        try {
+                            if (activeTrack.playState == AudioTrack.PLAYSTATE_PLAYING) activeTrack.stop()
+                        } catch (_: Exception) { }
+                        try { activeTrack.flush() } catch (_: Exception) { }
+                        try { activeTrack.release() } catch (_: Exception) { }
+                    }
+                }
+            }
+        }
+        playbackJobs.add(job)
+        job.invokeOnCompletion { appScope.launch { playbackJobs.remove(job) } }
+    }
+"""
+play_start = main_source.index("    private fun playPad(pad: SoundPad) {")
+play_end = main_source.index("    private fun stopAll(", play_start)
+main_source = main_source[:play_start] + speaker_playback + "\n" + main_source[play_end:]
+main_source = main_source.replace(
+    'if (showMessage) toast("All microphone sounds stopped")',
+    'if (showMessage) toast("All sounds stopped")',
+    1
+)
+activity.write_text(main_source, encoding="utf-8")
+
+pcm_files = list(root.rglob("PcmAudioStreamer.kt"))
+if len(pcm_files) != 1:
+    raise SystemExit(f"Expected one PcmAudioStreamer.kt, found {len(pcm_files)}")
+pcm_file = pcm_files[0]
+pcm = pcm_file.read_text(encoding="utf-8")
+pcm = pcm.replace(
+    "suspend fun stream(file: File, track: AudioTrack, volume: Float)",
+    "suspend fun stream(file: File, track: AudioTrack, volume: () -> Float)"
+)
+pcm = pcm.replace(
+    "        volume: Float\n    ) {",
+    "        volume: () -> Float\n    ) {",
+    1
+)
+pcm = pcm.replace(
+    "volume = volume.coerceIn(0f, 1f)",
+    "volume = volume().coerceIn(0f, 4f)"
+)
+pcm = pcm.replace(
+    "convertToTargetPcm(bytes, rate, channels, encoding, volume)",
+    "convertToTargetPcm(bytes, rate, channels, encoding, volume().coerceIn(0f, 4f))"
+)
+if "suspend fun stream(file: File, track: AudioTrack, volume: () -> Float)" not in pcm:
+    raise SystemExit("Could not update PCM stream volume provider")
+if "volume: () -> Float" not in pcm:
+    raise SystemExit("Could not update raw PCM volume provider")
+if "volume = volume().coerceIn(0f, 4f)" not in pcm:
+    raise SystemExit("Could not update decoded audio gain")
+if "encoding, volume().coerceIn(0f, 4f)" not in pcm:
+    raise SystemExit("Could not update raw PCM audio gain")
+pcm_file.write_text(pcm, encoding="utf-8")
 
 
 gradle_files = list(root.rglob("app/build.gradle.kts"))
