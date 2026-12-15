@@ -21,6 +21,10 @@ The VR build retains a headset-oriented interface while matching the mobile soun
 
 On Quest, open **Settings → System → Developer → Wireless Debugging → Pair new device with pairing code** (wording may vary by Quest OS version). Keep that screen open, then select **CONNECT WIRELESS MIC** in SoundDeck. Enter the pairing port shown by Quest and the six-digit pairing code in SoundDeck's in-app dialog. SoundDeck checks the entered port against the pairing service discovered on the local network before submitting the code. ADBeesh completes the authenticated ADB pairing and opens the active session.
 
+## Audio-policy compatibility
+
+SoundDeck requests only VirtuMic's documented `MIC` and `DEFAULT` capture presets. It deliberately does not request `VOICE_COMMUNICATION`, which Android treats as a separately protected capture source and may require the additional `CAPTURE_VOICE_COMMUNICATION_OUTPUT` permission. The ADB shell-identity flow requests `MODIFY_AUDIO_ROUTING` and `CAPTURE_AUDIO_OUTPUT` only.
+
 ## Audio routing notice
 
 Android/Quest does not expose a universal public API for injecting soundboard audio into every game's microphone. The app may use its supported VirtuMic / ADB-based routing path where available, but a successful APK build or connection does not prove that Gorilla Tag, Discord, or another voice-chat app receives the audio. Test routing on the actual Quest and target voice-chat app; the app should report unavailable or unverified routing honestly.
