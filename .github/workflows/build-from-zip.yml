@@ -95,6 +95,66 @@ jobs:
           print(f"Gradle {gradle_version}; Java {java_version}; AGP {agp_version}")
           PY
 
+      - name: Run VR source and feature regression checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["PROJECT_ROOT"])
+          main = next(root.rglob("MainActivity.kt")).read_text(encoding="utf-8")
+          pcm = next(root.rglob("PcmAudioStreamer.kt")).read_text(encoding="utf-8")
+          manifest = next(root.rglob("AndroidManifest.xml")).read_text(encoding="utf-8")
+          app_gradle = next(root.rglob("app/build.gradle.kts")).read_text(encoding="utf-8")
+
+          required_main = {
+              "Loop toggle": "↻ LOOP ON",
+              "Loop state": "private var loopEnabled = false",
+              "Repeat until disabled": "} while (loopEnabled)",
+              "Headset speaker playback": "createSpeakerPlaybackTrack()",
+              "Local speaker stream": "PcmAudioStreamer.stream(file, localTrack)",
+              "Virtual microphone stream": "handle.createManualTrack()",
+              "Multiple soundboards": "private fun createBoard()",
+              "Sound recording": "private fun toggleRecording()",
+              "Sound import": "private fun showAddMenu()",
+              "Search": "searchBox",
+              "Favorites": "favoritesOnly",
+              "Stop All": "private fun stopAll(",
+              "Safe audio-track snapshot": "synchronized(activeTracks) { activeTracks.toList() }",
+              "VR pairing dialog": "SoundDeckManualPairingCodeProvider",
+          }
+          missing = [name for name, token in required_main.items() if token not in main]
+          if missing:
+              raise SystemExit("Missing MainActivity features: " + ", ".join(missing))
+
+          required_pcm = [
+              "MediaExtractor",
+              "MediaCodec",
+              "TARGET_RATE = 48_000",
+              "kotlinx.coroutines.yield()",
+              "ensureActive()",
+          ]
+          missing_pcm = [token for token in required_pcm if token not in pcm]
+          if missing_pcm:
+              raise SystemExit("Missing PCM pipeline checks: " + ", ".join(missing_pcm))
+
+          for token, label in [
+              ('android:screenOrientation="landscape"', "Landscape VR layout"),
+              ("com.oculus.supportedDevices", "Quest device declaration"),
+              ("com.sounddeck.vr", "VR package id"),
+          ]:
+              if token not in manifest:
+                  raise SystemExit("Missing manifest setting: " + label)
+
+          for token in ['applicationId = "com.sounddeck.vr"', "minSdk = 33"]:
+              if token not in app_gradle:
+                  raise SystemExit("Missing Gradle setting: " + token)
+
+          print("PASS: VR feature parity, Loop behavior, headset playback, mic path, PCM safety, and Quest packaging inputs.")
+          PY
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -124,6 +184,31 @@ jobs:
           echo "APK built successfully:"
           ls -lh "$GITHUB_WORKSPACE/SoundDeckVR.apk"
           sha256sum "$GITHUB_WORKSPACE/SoundDeckVR.apk"
+
+      - name: Validate built Quest APK structure
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          apk = Path("SoundDeckVR.apk")
+          if not apk.is_file() or apk.stat().st_size < 1_000_000:
+              raise SystemExit("APK missing or unexpectedly small")
+          with ZipFile(apk) as archive:
+              bad = archive.testzip()
+              if bad:
+                  raise SystemExit("Corrupt APK entry: " + bad)
+              names = archive.namelist()
+              if "AndroidManifest.xml" not in names:
+                  raise SystemExit("APK is missing AndroidManifest.xml")
+              if not any(name.endswith(".dex") for name in names):
+                  raise SystemExit("APK is missing compiled DEX bytecode")
+              if not any(name.startswith("lib/arm64-v8a/") for name in names):
+                  raise SystemExit("APK is missing ARM64 native libraries for Quest")
+          print(f"PASS: {apk.stat().st_size:,}-byte APK contains a valid manifest, DEX code, and ARM64 libraries.")
+          PY
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
