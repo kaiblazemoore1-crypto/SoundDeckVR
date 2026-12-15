@@ -15,7 +15,11 @@ A push to `main` also starts the build automatically.
 
 ## VR feature direction
 
-The VR build retains the headset-oriented floating soundboard interface and VR audio integration. The mobile project is the feature reference for sound imports, recording, multiple boards, favorites, color customization, search, master volume, and Stop All. The VR build also includes a **Loop** toggle: turn LOOP ON, tap a sound to repeat it continuously, then turn LOOP OFF to finish the current play without repeating again.
+The VR build retains a headset-oriented interface while matching the mobile soundboard features: import sounds, record clips, create multiple boards, rename and recolor pads, mark favorites, search, adjust live master volume, and Stop All. Sounds play through the headset by default, even before wireless microphone pairing. When the virtual microphone is connected, SoundDeck mirrors playback to the mic route so voice-chat apps can receive it where Android and the app permit. The VR build also includes a **Loop** toggle: turn LOOP ON, tap a sound to repeat it continuously, then turn LOOP OFF to finish the current play without repeating again.
+
+## Pairing with a code and port
+
+On Quest, open **Settings → System → Developer → Wireless Debugging → Pair new device with pairing code** (wording may vary by Quest OS version). Keep that screen open, then select **CONNECT WIRELESS MIC** in SoundDeck. Enter the pairing port shown by Quest and the six-digit pairing code in SoundDeck's in-app dialog. SoundDeck checks the entered port against the pairing service discovered on the local network before submitting the code. ADBeesh completes the authenticated ADB pairing and opens the active session.
 
 ## Audio routing notice
 
