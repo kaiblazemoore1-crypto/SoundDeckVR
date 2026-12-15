@@ -44,9 +44,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s SoundDeckVR_Source.zip
+          test -s SoundDeckVR_Source.tar.xz
           mkdir -p _source
-          unzip -q SoundDeckVR_Source.zip -d _source
+          tar -xJf SoundDeckVR_Source.tar.xz -C _source
           PROJECT_DIR="$(find _source -type f -name settings.gradle.kts -print -quit | xargs dirname)"
           test -n "$PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
