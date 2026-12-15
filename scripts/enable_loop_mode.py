@@ -166,8 +166,8 @@ private class SoundDeckManualPairingCodeProvider(
                 val portButton = Button(activity)
                 val codeButton = Button(activity)
                 fun refreshFields() {
-                    portButton.text = "PAIRING PORT\\n" + enteredPort
-                    codeButton.text = "SIX-DIGIT CODE\\n" +
+                    portButton.text = "PAIRING PORT\n" + enteredPort
+                    codeButton.text = "SIX-DIGIT CODE\n" +
                         if (enteredCode.isEmpty()) "------" else enteredCode
                     portButton.background = cardBackground(editingPort)
                     codeButton.background = cardBackground(!editingPort)
@@ -209,7 +209,7 @@ private class SoundDeckManualPairingCodeProvider(
 
                 val detectedPort = TextView(activity).apply {
                     text = "PAIRING SERVICE DETECTED ON PORT " + port +
-                        "\\nADBeesh will pair with the discovered Quest service."
+                        "\nADBeesh will pair with the discovered Quest service."
                     textSize = 14f
                     setTextColor(Color.rgb(148, 171, 197))
                     gravity = Gravity.CENTER
