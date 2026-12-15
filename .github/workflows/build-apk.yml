@@ -80,6 +80,33 @@ jobs:
               source = source.replace("        mavenCentral()", f"        {mirror}\n        mavenCentral()")
               path.write_text(source)
           print("Configured Google-hosted Maven Central mirror before Maven Central fallback.")
+
+          # Bundle a stable app icon instead of depending on a private SDK drawable.
+          manifest = project / "app/src/main/AndroidManifest.xml"
+          manifest_source = manifest.read_text()
+          manifest_source = manifest_source.replace(
+              'android:icon="@android:drawable/ic_media_play"',
+              'android:icon="@drawable/ic_sounddeck"',
+          )
+          manifest.write_text(manifest_source)
+
+          icon = project / "app/src/main/res/drawable/ic_sounddeck.xml"
+          icon.parent.mkdir(parents=True, exist_ok=True)
+          icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp"
+              android:height="48dp"
+              android:viewportWidth="48"
+              android:viewportHeight="48">
+              <path
+                  android:fillColor="#101826"
+                  android:pathData="M24,2 C11.85,2 2,11.85 2,24 C2,36.15 11.85,46 24,46 C36.15,46 46,36.15 46,24 C46,11.85 36.15,2 24,2 Z" />
+              <path
+                  android:fillColor="#73E6CE"
+                  android:pathData="M10,20h5v8h-5z M18,13h5v22h-5z M26,8h5v32h-5z M34,18h5v12h-5z" />
+          </vector>
+          """)
+          print("Bundled SoundDeck launcher icon for deterministic Android packaging.")
           PY
 
       - name: Run source and feature checks
