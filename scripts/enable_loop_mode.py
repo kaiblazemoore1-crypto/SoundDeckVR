@@ -107,12 +107,12 @@ main_source = main_source.replace(
 provider_class = r"""
 
 /**
- * Presents the Quest pairing code and port inside SoundDeck.
+ * VR-native replacement for ADBeesh's mobile notification code prompt.
  *
- * ADBeesh discovers the local Wireless Debugging pairing service and supplies
- * its port here. The user enters that port from the Quest pairing screen and
- * the six-digit code; the entered port is checked against the discovered
- * service before the code is returned to ADBeesh for the authenticated pairing.
+ * ADBeesh still performs the same mDNS discovery, TLS pairing and authenticated
+ * ADB handshake as the mobile build. This provider replaces only the code-entry
+ * UI: a large numeric keypad can be operated with Quest controllers, without
+ * opening the Android notification shade or relying on the system keyboard.
  */
 private class SoundDeckManualPairingCodeProvider(
     private val activity: Activity
@@ -126,72 +126,190 @@ private class SoundDeckManualPairingCodeProvider(
                 }
 
                 val density = activity.resources.displayMetrics.density
-                val pad = (12 * density).toInt()
+                fun dp(value: Int): Int = (value * density).toInt()
+                fun cardBackground(selected: Boolean): GradientDrawable =
+                    GradientDrawable().apply {
+                        setColor(if (selected) Color.rgb(28, 83, 79) else Color.rgb(22, 35, 53))
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(
+                            dp(2),
+                            if (selected) Color.rgb(98, 230, 197) else Color.rgb(66, 86, 110)
+                        )
+                    }
+
+                var enteredPort = port.toString()
+                var enteredCode = ""
+                var editingPort = false
+
                 val content = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(pad, pad, pad, pad)
+                    setPadding(dp(18), dp(12), dp(18), dp(12))
                 }
 
-                val portLabel = TextView(activity).apply {
-                    text = "PAIRING PORT"
-                    textSize = 12f
-                    setTextColor(Color.rgb(177, 193, 211))
-                    typeface = Typeface.DEFAULT_BOLD
+                val instructions = TextView(activity).apply {
+                    text = "Quest Wireless Debugging found a pairing service. Enter the port shown by Quest, then enter the six-digit pairing code. Use the large buttons with your VR controllers."
+                    textSize = 17f
+                    setTextColor(Color.rgb(205, 218, 235))
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), 0, dp(4), dp(12))
                 }
-                val portField = EditText(activity).apply {
-                    hint = "Enter the port beside the pairing code"
-                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                    setSingleLine(true)
-                    setText(port.toString())
-                    selectAll()
-                }
-                val codeLabel = TextView(activity).apply {
-                    text = "6-DIGIT PAIRING CODE"
-                    textSize = 12f
-                    setTextColor(Color.rgb(177, 193, 211))
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(0, pad, 0, 0)
-                }
-                val codeField = EditText(activity).apply {
-                    hint = "Enter the six-digit code"
-                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-                        android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                    filters = arrayOf(android.text.InputFilter.LengthFilter(6))
-                    setSingleLine(true)
+                content.addView(
+                    instructions,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+
+                val fieldRow = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
                 }
 
-                content.addView(portLabel)
-                content.addView(portField)
-                content.addView(codeLabel)
-                content.addView(codeField)
+                lateinit var portButton: Button
+                lateinit var codeButton: Button
+                fun refreshFields() {
+                    portButton.text = "PAIRING PORT\\n" + enteredPort
+                    codeButton.text = "SIX-DIGIT CODE\\n" +
+                        if (enteredCode.isEmpty()) "------" else enteredCode
+                    portButton.background = cardBackground(editingPort)
+                    codeButton.background = cardBackground(!editingPort)
+                }
+
+                portButton = Button(activity).apply {
+                    textSize = 18f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    setOnClickListener {
+                        editingPort = true
+                        refreshFields()
+                    }
+                }
+                codeButton = Button(activity).apply {
+                    textSize = 18f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    setOnClickListener {
+                        editingPort = false
+                        refreshFields()
+                    }
+                }
+                fieldRow.addView(
+                    portButton,
+                    LinearLayout.LayoutParams(0, dp(78), 1f).apply { rightMargin = dp(6) }
+                )
+                fieldRow.addView(
+                    codeButton,
+                    LinearLayout.LayoutParams(0, dp(78), 1f).apply { leftMargin = dp(6) }
+                )
+                content.addView(
+                    fieldRow,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { bottomMargin = dp(12) }
+                )
+
+                val detectedPort = TextView(activity).apply {
+                    text = "PAIRING SERVICE DETECTED ON PORT " + port +
+                        "\\nADBeesh will pair with the discovered Quest service."
+                    textSize = 14f
+                    setTextColor(Color.rgb(148, 171, 197))
+                    gravity = Gravity.CENTER
+                    setPadding(0, 0, 0, dp(8))
+                }
+                content.addView(detectedPort)
+
+                val keypad = GridLayout(activity).apply {
+                    columnCount = 3
+                    alignmentMode = GridLayout.ALIGN_BOUNDS
+                    useDefaultMargins = false
+                }
+
+                fun updateField(value: String) {
+                    if (editingPort) {
+                        if (value.length <= 5) enteredPort = value
+                    } else {
+                        if (value.length <= 6) enteredCode = value
+                    }
+                    refreshFields()
+                }
+
+                val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "CLEAR")
+                keys.forEach { key ->
+                    val button = Button(activity).apply {
+                        text = key
+                        textSize = if (key.length > 1) 17f else 25f
+                        isAllCaps = false
+                        setTextColor(Color.WHITE)
+                        background = cardBackground(false)
+                        setOnClickListener {
+                            val current = if (editingPort) enteredPort else enteredCode
+                            when (key) {
+                                "⌫" -> updateField(current.dropLast(1))
+                                "CLEAR" -> updateField("")
+                                else -> updateField(current + key)
+                            }
+                        }
+                    }
+                    val params = GridLayout.LayoutParams().apply {
+                        width = dp(178)
+                        height = dp(66)
+                        setMargins(dp(5), dp(5), dp(5), dp(5))
+                    }
+                    keypad.addView(button, params)
+                }
+                content.addView(
+                    keypad,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply {
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            bottomMargin = dp(8)
+                        }
+                )
+
+                val errorLabel = TextView(activity).apply {
+                    textSize = 15f
+                    setTextColor(Color.rgb(255, 150, 130))
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                content.addView(
+                    errorLabel,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
 
                 val dialog = AlertDialog.Builder(activity)
-                    .setTitle("Pair SoundDeck with Quest")
-                    .setMessage(
-                        "Copy the pairing port and six-digit code from Settings > Developer Options > Wireless Debugging > Pair device with pairing code.\\n\\n" +
-                            "SoundDeck checks that the port matches the Wireless Debugging pairing service it discovered."
-                    )
+                    .setTitle("PAIR SOUNDDECK WITH QUEST")
                     .setView(content)
                     .setNegativeButton("CANCEL", null)
                     .setPositiveButton("PAIR", null)
                     .create()
 
+                refreshFields()
                 dialog.setOnShowListener {
+                    dialog.window?.setLayout(
+                        dp(620),
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val enteredPort = portField.text?.toString()?.trim()?.toIntOrNull()
-                        val enteredCode = codeField.text?.toString()?.trim().orEmpty()
-
+                        val portValue = enteredPort.toIntOrNull()
                         when {
-                            enteredPort == null || enteredPort !in 1..65535 -> {
-                                portField.error = "Enter a valid port number"
+                            portValue == null || portValue !in 1..65535 -> {
+                                editingPort = true
+                                refreshFields()
+                                errorLabel.text = "Enter a valid pairing port."
                             }
-                            enteredPort != port -> {
-                                portField.error = "Wireless Debugging port detected: $port"
+                            portValue != port -> {
+                                editingPort = true
+                                refreshFields()
+                                errorLabel.text = "Quest pairing port detected: " + port +
+                                    ". Enter that exact port."
                             }
-                            !enteredCode.matches(Regex("\\d{6}")) -> {
-                                codeField.error = "Enter all six digits"
+                            !enteredCode.matches(Regex("\\\\d{6}")) -> {
+                                editingPort = false
+                                refreshFields()
+                                errorLabel.text = "Enter all six digits of the pairing code."
                             }
                             else -> {
+                                errorLabel.text = ""
                                 if (continuation.isActive) continuation.resume(enteredCode)
                                 dialog.dismiss()
                             }
@@ -602,8 +720,8 @@ gradle_files = list(root.rglob("app/build.gradle.kts"))
 if len(gradle_files) == 1:
     gradle = gradle_files[0]
     text = gradle.read_text(encoding="utf-8")
-    text = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 8", text, count=1)
-    text = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.2.5"', text, count=1)
+    text = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 9", text, count=1)
+    text = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.2.6"', text, count=1)
     gradle.write_text(text, encoding="utf-8")
 
 readme = root / "README.md"
