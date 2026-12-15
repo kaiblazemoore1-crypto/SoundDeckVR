@@ -28,8 +28,12 @@ jobs:
       - name: Install Android SDK platform and build tools
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
+          # sdkmanager exits early once licences are accepted; disable pipefail
+          # for this one pipeline so yes receiving SIGPIPE does not fail the job.
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
           if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
             ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
