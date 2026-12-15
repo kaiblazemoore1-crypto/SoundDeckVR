@@ -387,6 +387,19 @@ if old_volume_listener in main_source:
 elif "UP TO 4X BOOST" not in main_source:
     raise SystemExit("Could not find VR master volume slider to adapt it to mobile controls")
 
+# The synchronized set must be locked while creating an iterator snapshot.
+# Audio playback jobs add/remove tracks from IO dispatchers while the UI slider
+# can update volume on the main thread.
+track_snapshot_old = "                    activeTracks.toList().forEach { track ->\\n"
+track_snapshot_new = (
+    "                    val activeTrackSnapshot = synchronized(activeTracks) { activeTracks.toList() }\\n"
+    "                    activeTrackSnapshot.forEach { track ->\\n"
+)
+if track_snapshot_old in main_source:
+    main_source = main_source.replace(track_snapshot_old, track_snapshot_new, 1)
+elif "val activeTrackSnapshot = synchronized(activeTracks)" not in main_source:
+    raise SystemExit("Could not find the active AudioTrack volume-update loop")
+
 speaker_playback = r"""
     private fun createSpeakerPlaybackTrack(): AudioTrack {
         val sampleRate = 48_000
@@ -519,6 +532,20 @@ pcm = pcm.replace(
     "convertToTargetPcm(bytes, rate, channels, encoding, volume)",
     "convertToTargetPcm(bytes, rate, channels, encoding, volume().coerceIn(0f, 4f))"
 )
+
+# A blocking AudioTrack write can transiently return zero. Yield instead of
+# busy-spinning so Stop All and other coroutines remain responsive.
+zero_write_old = "            if (written == 0) continue\\n"
+zero_write_new = (
+    "            if (written == 0) {\\n"
+    "                kotlinx.coroutines.yield()\\n"
+    "                continue\\n"
+    "            }\\n"
+)
+if zero_write_old in pcm:
+    pcm = pcm.replace(zero_write_old, zero_write_new, 1)
+elif "kotlinx.coroutines.yield()" not in pcm:
+    raise SystemExit("Could not find the AudioTrack zero-write handler")
 if "suspend fun stream(file: File, track: AudioTrack, volume: () -> Float)" not in pcm:
     raise SystemExit("Could not update PCM stream volume provider")
 if "volume: () -> Float" not in pcm:
