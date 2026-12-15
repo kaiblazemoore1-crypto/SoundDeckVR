@@ -78,3 +78,32 @@ if readme.exists():
         readme.write_text(text.rstrip() + "\n" + note, encoding="utf-8")
 
 print("Loop mode patch applied (or already present).")
+
+# Temporary CI diagnostics: expose current wireless ADB connection implementation.
+lines = source.splitlines()
+print("=== CONNECT/PAIR FIELD REFERENCES ===")
+for number, line in enumerate(lines, 1):
+    if any(term in line.lower() for term in ("pair", "wireless", "adb", "port", "virtumic", "connect", "shellom")):
+        print(f"{number}: {line}")
+print("=== CONNECT/PAIR FUNCTION BODIES ===")
+i = 0
+while i < len(lines):
+    if lines[i].lstrip().startswith("private fun ") or lines[i].lstrip().startswith("private suspend fun "):
+        start = i
+        header = lines[i].strip()
+        brace_count = 0
+        saw_brace = False
+        j = i
+        while j < len(lines):
+            brace_count += lines[j].count("{") - lines[j].count("}")
+            saw_brace = saw_brace or "{" in lines[j]
+            j += 1
+            if saw_brace and brace_count <= 0:
+                break
+        body = "\\n".join(lines[start:j])
+        if any(term in body.lower() for term in ("pair", "wireless", "adb", "port", "virtumic", "connect", "shellom")):
+            print(f"--- {header} ---")
+            print(body)
+        i = j
+    else:
+        i += 1
