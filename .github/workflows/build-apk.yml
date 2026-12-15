@@ -77,7 +77,7 @@ jobs:
           for relative in ("settings.gradle.kts", "build.gradle.kts"):
               path = project / relative
               source = path.read_text()
-              source = source.replace("        mavenCentral()", f"        {mirror}\\n        mavenCentral()")
+              source = source.replace("        mavenCentral()", f"        {mirror}\n        mavenCentral()")
               path.write_text(source)
           print("Configured Google-hosted Maven Central mirror before Maven Central fallback.")
           PY
