@@ -248,7 +248,7 @@ old_volume_listener = """            max = 100
                     __OLD_LABEL__
                 }
 """
-old_volume_listener = old_volume_listener.replace("__OLD_LABEL__", 'volumeLabel.text = "MASTER  " + "$" + "{progress}%"')
+old_volume_listener = old_volume_listener.replace("__OLD_LABEL__", 'volumeLabel.text = "MASTER  ' + '$' + '{progress}%"')
 new_volume_listener = """            max = 1000
             progress = 850
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(98, 230, 197))
