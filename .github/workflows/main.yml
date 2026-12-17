@@ -19,15 +19,51 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Inspect ReLapse release history
+      - name: Fetch exact uploaded ReLapse root payload
         shell: bash
         run: |
           set -euo pipefail
-          echo 'GitLab project metadata:'
-          curl --fail --location --retry 2 'https://gitlab.com/api/v4/projects/raidtech%2Frelapse' | jq '{id, path_with_namespace, visibility, created_at, last_activity_at}'
-          echo 'Commits that changed ReLapse.apk:'
-          curl --fail --location --retry 2 'https://gitlab.com/api/v4/projects/raidtech%2Frelapse/repository/commits?path=ReLapse.apk&per_page=100' | jq -r '.[] | [.id, .created_at, .title] | @tsv'
-
+          mkdir -p app/src/main/assets/root app/src/main/jniLibs/arm64-v8a
+          expected_script='41414bfe0f880fb26769b18f2277b71e71f805e06c9d38f8cda7eccf88382a2e'
+          expected_adb='47ea035fa5ed57f6149a2b025bbbd4b21584c355c05d0400416804715e4c12de'
+          commits=(
+            b984a65523f112e7e5af75704e401b961de314fb
+            e00501988cfdb8594b75d51e127223cd9a7af641
+            ec5833ec28c35e411720c36f0637e9b4fbddb818
+            d30877d4e050be82285e48183c22049a6356e1ee
+            7552fd05db9ef4500f4a7d5a53bb8e65722c9e67
+            136acde6456539cddb6254b9f4165c77a3304ea5
+            7528352f9167255d40ea1076f2b2d6191037dfe0
+          )
+          matched=0
+          for commit in "${commits[@]}"; do
+            echo "Checking ReLapse APK at GitLab commit ${commit}"
+            if ! curl --fail --silent --show-error --location --retry 2 \
+              "https://gitlab.com/raidtech/relapse/-/raw/${commit}/ReLapse.apk" \
+              --output /tmp/relapse-candidate.apk; then
+              continue
+            fi
+            script_hash=$(unzip -p /tmp/relapse-candidate.apk assets/one.sh 2>/dev/null | sha256sum | awk '{print $1}')
+            adb_hash=$(unzip -p /tmp/relapse-candidate.apk lib/arm64-v8a/libadb.so 2>/dev/null | sha256sum | awk '{print $1}')
+            echo "one.sh=${script_hash}"
+            echo "libadb.so=${adb_hash}"
+            if [[ "$script_hash" == "$expected_script" && "$adb_hash" == "$expected_adb" ]]; then
+              unzip -p /tmp/relapse-candidate.apk assets/one.sh > app/src/main/assets/root/one.sh
+              unzip -p /tmp/relapse-candidate.apk lib/arm64-v8a/libadb.so > app/src/main/jniLibs/arm64-v8a/libadb.so
+              matched=1
+              echo "Exact ReLapse payload matched at ${commit}."
+              break
+            fi
+          done
+          if [[ "$matched" != 1 ]]; then
+            echo 'ERROR: No historical ReLapse APK matched the hashes of the file supplied in this chat.'
+            exit 1
+          fi
+          echo "${expected_script}  app/src/main/assets/root/one.sh" | sha256sum --check
+          echo "${expected_adb}  app/src/main/jniLibs/arm64-v8a/libadb.so" | sha256sum --check
+          test -s app/src/main/assets/root/one.sh
+          test -s app/src/main/jniLibs/arm64-v8a/libadb.so
+          echo 'Exact root script and ADB executable verified.'
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
 
