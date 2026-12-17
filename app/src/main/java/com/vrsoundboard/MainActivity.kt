@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var loopButton: Button
     private lateinit var outputButton: Button
+    private lateinit var rootStatus: TextView
 
     private val audioManager: AudioManager
         get() = getSystemService(AudioManager::class.java)
@@ -78,6 +79,26 @@ class MainActivity : Activity() {
         column.addView(actionButton("How to send sounds into voice chat") {
             showVoiceChatHelp()
         }.apply { setPadding(dp(8), dp(6), dp(8), dp(6)) })
+
+        column.addView(actionButton("How to send sounds into voice chat") {
+            showVoiceChatHelp()
+        }.apply { setPadding(dp(8), dp(6), dp(8), dp(6)) })
+
+        val rootControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        rootControls.addView(actionButton("Open ReLapse Rooter") { openRelapseRooter() })
+        rootControls.addView(actionButton("Check Root") { checkRootStatus() })
+        column.addView(rootControls)
+
+        rootStatus = TextView(this).apply {
+            text = "Root status: not checked. Use ReLapse separately, then return here and tap Check Root."
+            setTextColor(Color.rgb(190, 205, 220))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(6), 0, dp(8))
+        }
+        column.addView(rootStatus)
 
         status = TextView(this).apply {
             setTextColor(Color.rgb(190, 205, 220))
@@ -215,6 +236,69 @@ class MainActivity : Activity() {
             )
             .setPositiveButton("OK", null)
             .show()
+    }
+
+    private fun openRelapseRooter() {
+        val launchIntent = packageManager.getLaunchIntentForPackage("dev.verlari.relapse")
+        if (launchIntent == null) {
+            AlertDialog.Builder(this)
+                .setTitle("ReLapse is not installed")
+                .setMessage(
+                    "Install and verify the ReLapse APK separately first. SoundDeck does not bundle its kernel exploit. " +
+                    "After ReLapse is installed, return here, tap Open ReLapse Rooter, use its ROOT THIS BOOT control, " +
+                    "then come back and tap Check Root."
+                )
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        try {
+            startActivity(launchIntent)
+        } catch (error: Exception) {
+            AlertDialog.Builder(this)
+                .setTitle("Could not open ReLapse")
+                .setMessage(error.localizedMessage ?: "Android could not launch ReLapse.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
+
+    private fun checkRootStatus() {
+        if (!::rootStatus.isInitialized) return
+        rootStatus.text = "Checking whether ReLapse granted SoundDeck root access..."
+        Thread {
+            var output = ""
+            var exitCode = -1
+            var failure: String? = null
+            try {
+                val process = ProcessBuilder("su", "-c", "id -u")
+                    .redirectErrorStream(true)
+                    .start()
+                output = process.inputStream.bufferedReader().use { it.readText().trim() }
+                exitCode = process.waitFor()
+            } catch (error: Exception) {
+                failure = error.localizedMessage ?: error.javaClass.simpleName
+            }
+
+            val resultText = when {
+                failure != null ->
+                    "Root status: not available. $failure. ReLapse must complete its root step and grant SoundDeck permission."
+                exitCode == 0 && output.lines().lastOrNull()?.trim() == "0" ->
+                    "Root status: VERIFIED (uid 0). This confirms root permission only; microphone injection is not yet proven or enabled."
+                else ->
+                    "Root status: NOT VERIFIED. su returned: ${output.ifBlank { "no response" }}. Open ReLapse, complete its root step, approve SoundDeck if prompted, then check again."
+            }
+
+            runOnUiThread {
+                rootStatus.text = resultText
+                Toast.makeText(
+                    this,
+                    if (resultText.contains("VERIFIED (uid 0)")) "Root permission verified" else "Root not verified",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }.start()
     }
 
     private fun sendToService(
