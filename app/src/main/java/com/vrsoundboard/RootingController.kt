@@ -133,7 +133,8 @@ class RootingController(
         return "REMOVE ROOT REQUESTED\nThe Quest is restarting. The temporary root session for this boot should end when it starts again.\nReconnect ADB after startup if you want to check root status."
     }
 
-    fun rootThisBoot(connectionPort: String): String {        requirePort(connectionPort)
+    fun rootThisBoot(connectionPort: String): String {
+        requirePort(connectionPort)
         val serial = "localhost:$connectionPort"
 
         val device = shell(serial, "getprop", "ro.product.device").output.trim()
