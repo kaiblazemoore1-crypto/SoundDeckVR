@@ -43,8 +43,8 @@ jobs:
               --output /tmp/relapse-candidate.apk; then
               continue
             fi
-            script_hash=$(unzip -p /tmp/relapse-candidate.apk assets/one.sh 2>/dev/null | sha256sum | awk '{print $1}')
-            adb_hash=$(unzip -p /tmp/relapse-candidate.apk lib/arm64-v8a/libadb.so 2>/dev/null | sha256sum | awk '{print $1}')
+            script_hash=$((unzip -p /tmp/relapse-candidate.apk assets/one.sh 2>/dev/null || true) | sha256sum | awk '{print $1}')
+            adb_hash=$((unzip -p /tmp/relapse-candidate.apk lib/arm64-v8a/libadb.so 2>/dev/null || true) | sha256sum | awk '{print $1}')
             echo "one.sh=${script_hash}"
             echo "libadb.so=${adb_hash}"
             if [[ "$script_hash" == "$expected_script" && "$adb_hash" == "$expected_adb" ]]; then
