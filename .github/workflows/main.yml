@@ -27,8 +27,24 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 \
             "https://gitlab.com/raidtech/relapse/-/raw/main/ReLapse.apk" \
             --output /tmp/relapse-source.apk
-          unzip -p /tmp/relapse-source.apk assets/one.sh > app/src/main/assets/root/one.sh
-          unzip -p /tmp/relapse-source.apk lib/arm64-v8a/libadb.so > app/src/main/jniLibs/arm64-v8a/libadb.so
+          echo "ReLapse archive entries:"
+          unzip -Z1 /tmp/relapse-source.apk | grep -Ei '(^|/)(one\\.sh|libadb\\.so)          echo "41414bfe0f880fb26769b18f2277b71e71f805e06c9d38f8cda7eccf88382a2e  app/src/main/assets/root/one.sh" | sha256sum --check
+          echo "47ea035fa5ed57f6149a2b025bbbd4b21584c355c05d0400416804715e4c12de  app/src/main/jniLibs/arm64-v8a/libadb.so" | sha256sum --check
+          test -s app/src/main/assets/root/one.sh
+          test -s app/src/main/jniLibs/arm64-v8a/libadb.so
+          echo "Pinned root script and ADB executable verified."
+
+      - name: Build debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SoundDeckVR-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+ || true
+          unzip -Z1 /tmp/relapse-source.apk | head -n 80
+          unzip -p /tmp/relapse-source.apk assets/one.sh > app/src/main/assets/root/one.sh || true
+          unzip -p /tmp/relapse-source.apk lib/arm64-v8a/libadb.so > app/src/main/jniLibs/arm64-v8a/libadb.so || true
           echo "41414bfe0f880fb26769b18f2277b71e71f805e06c9d38f8cda7eccf88382a2e  app/src/main/assets/root/one.sh" | sha256sum --check
           echo "47ea035fa5ed57f6149a2b025bbbd4b21584c355c05d0400416804715e4c12de  app/src/main/jniLibs/arm64-v8a/libadb.so" | sha256sum --check
           test -s app/src/main/assets/root/one.sh
