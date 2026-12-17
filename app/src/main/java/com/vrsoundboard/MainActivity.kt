@@ -107,6 +107,13 @@ class MainActivity : Activity() {
         rootActionRow.addView(actionButton("Check Root") { checkRootStatus() })
         column.addView(rootActionRow)
 
+        val rootRemoveRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        rootRemoveRow.addView(actionButton("Remove Root") { confirmRemoveRoot() })
+        column.addView(rootRemoveRow)
+
         rootStatus = TextView(this).apply {
             text = "ADB disconnected. Pair with the Quest Wireless Debugging pairing code, then connect using its main debugging port."
             setTextColor(Color.rgb(190, 205, 220))
@@ -354,6 +361,32 @@ class MainActivity : Activity() {
             return
         }
         runRootTask("Checking root status...") { rootController.checkRoot(port) }
+    }
+
+    private fun confirmRemoveRoot() {
+        val port = prefs.getString(PREF_ADB_PORT, "").orEmpty()
+        if (port.isBlank()) {
+            AlertDialog.Builder(this)
+                .setTitle("ADB is not connected")
+                .setMessage("Connect ADB to your Quest before removing the temporary root session.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Remove temporary root?")
+            .setMessage(
+                "SoundDeck's root method is temporary for this boot. Remove Root safely restarts your Quest, which ends that temporary root session. " +
+                "This does not factory-reset the headset, and it cannot undo persistent system changes that may have been made by a rooting tool. " +
+                "Save anything important before continuing."
+            )
+            .setPositiveButton("Remove Root") { _, _ ->
+                runRootTask("Restarting Quest to remove temporary root...") {
+                    rootController.removeRootByReboot(port)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun runRootTask(label: String, task: () -> String) {
