@@ -19,17 +19,14 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Inspect pinned ReLapse APK contents
+      - name: Inspect ReLapse release history
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --retry-delay 2 \
-            "https://gitlab.com/raidtech/relapse/-/raw/main/ReLapse.apk" \
-            --output /tmp/relapse-source.apk
-          echo "ReLapse APK archive entries containing one.sh or libadb.so:"
-          unzip -Z1 /tmp/relapse-source.apk | grep -Ei 'one[.]sh|libadb[.]so' || true
-          echo "First 100 archive entries:"
-          unzip -Z1 /tmp/relapse-source.apk | head -n 100
+          echo 'GitLab project metadata:'
+          curl --fail --location --retry 2 'https://gitlab.com/api/v4/projects/raidtech%2Frelapse' | jq '{id, path_with_namespace, visibility, created_at, last_activity_at}'
+          echo 'Commits that changed ReLapse.apk:'
+          curl --fail --location --retry 2 'https://gitlab.com/api/v4/projects/raidtech%2Frelapse/repository/commits?path=ReLapse.apk&per_page=100' | jq -r '.[] | [.id, .created_at, .title] | @tsv'
 
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
