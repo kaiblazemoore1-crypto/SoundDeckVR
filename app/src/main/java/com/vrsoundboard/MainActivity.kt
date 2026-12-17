@@ -80,10 +80,6 @@ class MainActivity : Activity() {
             showVoiceChatHelp()
         }.apply { setPadding(dp(8), dp(6), dp(8), dp(6)) })
 
-        column.addView(actionButton("How to send sounds into voice chat") {
-            showVoiceChatHelp()
-        }.apply { setPadding(dp(8), dp(6), dp(8), dp(6)) })
-
         val rootControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, 0)
