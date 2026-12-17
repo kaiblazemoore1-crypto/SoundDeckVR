@@ -29,3 +29,10 @@ https://www.meta.com/blog/meta-quest-v64-update-passthrough-improvements-externa
 ## Build
 
 GitHub Actions builds the APK using Gradle 8.7, Android Gradle Plugin 8.6.1, Kotlin 2.0.21, and Java 17.
+
+
+## Optional ReLapse root handoff
+
+SoundDeck includes an **Open ReLapse Rooter** shortcut and a **Check Root** action. The shortcut opens the separately installed package `dev.verlari.relapse`; SoundDeck does not contain or execute ReLapse's kernel exploit. Use the ReLapse app itself to review its own warnings and controls. After returning to SoundDeck, **Check Root** runs `su -c id -u` and reports whether this app actually received UID 0.
+
+Root detection is not proof that Quest voice-chat microphone injection works. The current SoundDeck build does not modify audio policy, SELinux, Quest safety components, or system partitions, and it does not promise a root-based microphone route.
