@@ -244,6 +244,8 @@ class MainActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "audio/*"
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         try {
             startActivityForResult(intent, REQUEST_PICK_SOUNDS)
@@ -255,18 +257,49 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android, retained for compatibility with the Quest file picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_PICK_SOUNDS || resultCode != RESULT_OK || data == null) return
-        var imported = 0
-        val clip = data.clipData
-        if (clip != null) {
-            for (index in 0 until clip.itemCount) {
-                if (SoundLibrary.importUri(this, clip.getItemAt(index).uri) != null) imported++
-            }
-        } else {
-            data.data?.let { if (SoundLibrary.importUri(this, it) != null) imported++ }
+        if (requestCode != REQUEST_PICK_SOUNDS || resultCode != RESULT_OK) return
+        if (data == null) {
+            Toast.makeText(this, "Quest did not return the selected audio file.", Toast.LENGTH_LONG).show()
+            return
         }
-        Toast.makeText(this, "Added $imported sound(s)", Toast.LENGTH_SHORT).show()
+
+        val selectedUris = ArrayList<android.net.Uri>()
+        data.clipData?.let { clip ->
+            for (index in 0 until clip.itemCount) {
+                selectedUris.add(clip.getItemAt(index).uri)
+            }
+        }
+        if (selectedUris.isEmpty()) data.data?.let { selectedUris.add(it) }
+
+        if (selectedUris.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("No audio file selected")
+                .setMessage("Quest's file picker did not return an MP3. Try opening Add sounds again and choose the file itself, not its folder.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        var imported = 0
+        val failures = mutableListOf<String>()
+        for (uri in selectedUris) {
+            val result = SoundLibrary.importUri(this, uri)
+            if (result.succeeded) imported++ else failures.add(result.error ?: "Unknown import error")
+        }
+
         refresh()
+        val message = buildString {
+            append("Successfully added: $imported")
+            if (failures.isNotEmpty()) {
+                append("\n\nCould not add: ${failures.size}")
+                failures.distinct().forEach { append("\n• ").append(it) }
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (imported > 0) "Audio import complete" else "MP3 import failed")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun confirmDelete(file: File) {
