@@ -1,4 +1,4 @@
-name: Build APK
+name: Build SoundDeck VR APK
 
 on:
   push:
@@ -10,25 +10,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unpack project zip
-        run: |
-          shopt -s nullglob
-          for z in *.zip; do unzip -o "$z"; done
-          ls app/src/main/java/com/vrsoundboard
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - uses: android-actions/setup-android@v3
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle --no-daemon --stacktrace assembleDebug
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VRSoundboard-apk
+          name: SoundDeckVR-apk
           path: app/build/outputs/apk/debug/app-debug.apk
