@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -14,9 +15,15 @@ object SoundLibrary {
     private val extensions = setOf("wav", "mp3", "ogg", "m4a", "aac", "flac", "opus")
     private const val SAMPLE_RATE = 44100
 
+    data class ImportResult(val fileName: String? = null, val error: String? = null) {
+        val succeeded: Boolean get() = fileName != null
+    }
+
     fun dir(context: Context): File {
         val directory = context.getExternalFilesDir("sounds") ?: File(context.filesDir, "sounds")
-        if (!directory.exists()) directory.mkdirs()
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IOException("Could not create SoundDeck's sounds folder.")
+        }
         return directory
     }
 
@@ -25,25 +32,104 @@ object SoundLibrary {
             file.isFile && file.extension.lowercase() in extensions
         }?.sortedBy { it.name.lowercase() } ?: emptyList()
 
-    fun importUri(context: Context, uri: Uri): String? {
-        var name = "sound_${System.currentTimeMillis()}.mp3"
-        context.contentResolver.query(
-            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
-        }
-        name = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
-        if (name.isBlank()) name = "sound_${System.currentTimeMillis()}.mp3"
-        val output = File(dir(context), name)
+    fun importUri(context: Context, uri: Uri): ImportResult {
+        var temporary: File? = null
         return try {
-            val input = context.contentResolver.openInputStream(uri) ?: return null
-            input.use { source ->
-                output.outputStream().use { destination -> source.copyTo(destination) }
+            val resolver = context.contentResolver
+            val mimeType = try { resolver.getType(uri)?.lowercase() } catch (_: Exception) { null }
+
+            // Some Quest document providers reject DISPLAY_NAME queries. Treat metadata as optional.
+            var displayName: String? = null
+            try {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0 && cursor.moveToFirst()) displayName = cursor.getString(column)
+                }
+            } catch (_: Exception) { }
+
+            var safeName = displayName
+                ?.substringAfterLast('/')
+                ?.trim()
+                ?.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                ?.trim('.', ' ')
+                .orEmpty()
+
+            val mimeExtension = extensionForMime(mimeType)
+            var extension = safeName.substringAfterLast('.', "").lowercase()
+            if (extension !in extensions) {
+                if (mimeExtension == null) {
+                    return ImportResult(error = "Unsupported audio type. Choose an MP3, WAV, OGG, M4A, AAC, FLAC, or OPUS file.")
+                }
+                val base = safeName.substringBeforeLast('.', safeName).ifBlank { "sound" }
+                extension = mimeExtension
+                safeName = "$base.$extension"
             }
-            name
-        } catch (_: Exception) {
-            null
+            if (safeName.isBlank() || safeName == ".$extension") {
+                safeName = "sound_${System.currentTimeMillis()}.$extension"
+            }
+
+            val directory = dir(context)
+            val destination = uniqueFile(directory, safeName)
+            temporary = File(directory, ".${destination.name}.importing")
+
+            val input = resolver.openInputStream(uri)
+                ?: return ImportResult(error = "Quest could not open the selected file. Try selecting the MP3 again.")
+            var byteCount = 0L
+            input.use { source ->
+                temporary!!.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        output.write(buffer, 0, count)
+                        byteCount += count
+                    }
+                    output.flush()
+                }
+            }
+
+            if (byteCount == 0L) {
+                temporary?.delete()
+                return ImportResult(error = "The selected audio file is empty.")
+            }
+            if (!temporary!!.renameTo(destination)) {
+                temporary?.delete()
+                return ImportResult(error = "SoundDeck could not save the audio file. Check available headset storage.")
+            }
+
+            temporary = null
+            ImportResult(fileName = destination.name)
+        } catch (error: SecurityException) {
+            temporary?.delete()
+            ImportResult(error = "Quest denied access to this file. Open Add sounds and select the MP3 again.")
+        } catch (error: Exception) {
+            temporary?.delete()
+            ImportResult(error = "Import failed: ${error.localizedMessage ?: error.javaClass.simpleName}")
         }
+    }
+
+    private fun extensionForMime(mimeType: String?): String? = when (mimeType) {
+        "audio/mpeg", "audio/mp3", "audio/x-mpeg", "audio/mpeg3" -> "mp3"
+        "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave" -> "wav"
+        "audio/ogg", "application/ogg" -> "ogg"
+        "audio/mp4", "audio/x-m4a" -> "m4a"
+        "audio/aac", "audio/aacp" -> "aac"
+        "audio/flac", "audio/x-flac" -> "flac"
+        "audio/opus" -> "opus"
+        else -> null
+    }
+
+    private fun uniqueFile(directory: File, requestedName: String): File {
+        val extension = requestedName.substringAfterLast('.', "")
+        val base = requestedName.substringBeforeLast('.', requestedName)
+        var candidate = File(directory, requestedName)
+        var number = 2
+        while (candidate.exists()) {
+            candidate = File(directory, "$base ($number).$extension")
+            number++
+        }
+        return candidate
     }
 
     fun ensureDefaults(context: Context) {
