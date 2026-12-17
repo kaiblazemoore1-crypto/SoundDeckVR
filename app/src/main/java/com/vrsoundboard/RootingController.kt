@@ -112,8 +112,28 @@ class RootingController(
         return "ROOT NOT VERIFIED. ${result.output.ifBlank { "The su command did not return UID 0." }}"
     }
 
-    fun rootThisBoot(connectionPort: String): String {
+    /**
+     * Ends the current temporary root session by rebooting the headset.
+     * This intentionally does not try to delete files or reverse unknown system changes.
+     */
+    fun removeRootByReboot(connectionPort: String): String {
         requirePort(connectionPort)
+        val serial = "localhost:$connectionPort"
+        val currentStatus = checkRoot(connectionPort)
+        if (!currentStatus.startsWith("ROOT VERIFIED")) {
+            return "$currentStatus\nNo reboot was sent because an active root session was not verified."
+        }
+
+        val reboot = runAdb(listOf("-s", serial, "reboot"), 30)
+        if (!reboot.success) {
+            throw IllegalStateException(
+                "ADB could not confirm the reboot command. If the Quest has already started restarting, wait for it to start and reconnect ADB. ${reboot.output}"
+            )
+        }
+        return "REMOVE ROOT REQUESTED\nThe Quest is restarting. The temporary root session for this boot should end when it starts again.\nReconnect ADB after startup if you want to check root status."
+    }
+
+    fun rootThisBoot(connectionPort: String): String {        requirePort(connectionPort)
         val serial = "localhost:$connectionPort"
 
         val device = shell(serial, "getprop", "ro.product.device").output.trim()
