@@ -11,8 +11,10 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.text.InputType
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -25,6 +27,7 @@ class MainActivity : Activity() {
         private const val PREF_LOOP = "loop_enabled"
         private const val PREF_OUTPUT_ID = "output_device_id"
         private const val PREF_OUTPUT_NAME = "output_device_name"
+        private const val PREF_ADB_PORT = "adb_connection_port"
     }
 
     private lateinit var grid: GridLayout
@@ -32,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var loopButton: Button
     private lateinit var outputButton: Button
     private lateinit var rootStatus: TextView
+    private lateinit var rootController: RootingController
+    @Volatile private var rootBusy = false
 
     private val audioManager: AudioManager
         get() = getSystemService(AudioManager::class.java)
@@ -80,16 +85,30 @@ class MainActivity : Activity() {
             showVoiceChatHelp()
         }.apply { setPadding(dp(8), dp(6), dp(8), dp(6)) })
 
-        val rootControls = LinearLayout(this).apply {
+        column.addView(TextView(this).apply {
+            text = "QUEST ROOT (TEMPORARY — RESETS AFTER REBOOT)"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setPadding(0, dp(18), 0, dp(4))
+        })
+        val rootPairRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(6), 0, 0)
         }
-        rootControls.addView(actionButton("Open ReLapse Rooter") { openRelapseRooter() })
-        rootControls.addView(actionButton("Check Root") { checkRootStatus() })
-        column.addView(rootControls)
+        rootPairRow.addView(actionButton("Pair ADB") { showPairDialog() })
+        rootPairRow.addView(actionButton("Connect ADB") { showConnectDialog() })
+        column.addView(rootPairRow)
+
+        val rootActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        rootActionRow.addView(actionButton("ROOT THIS BOOT") { confirmRootThisBoot() })
+        rootActionRow.addView(actionButton("Check Root") { checkRootStatus() })
+        column.addView(rootActionRow)
 
         rootStatus = TextView(this).apply {
-            text = "Root status: not checked. Use ReLapse separately, then return here and tap Check Root."
+            text = "ADB disconnected. Pair with the Quest Wireless Debugging pairing code, then connect using its main debugging port."
             setTextColor(Color.rgb(190, 205, 220))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(6), 0, dp(8))
@@ -105,6 +124,14 @@ class MainActivity : Activity() {
         grid = GridLayout(this).apply { columnCount = 3 }
         column.addView(grid)
         setContentView(scroll)
+        rootController = RootingController(this) { line ->
+            runOnUiThread {
+                if (::rootStatus.isInitialized && rootBusy) {
+                    val current = rootStatus.text.toString()
+                    rootStatus.text = (current + "\\n" + line).takeLast(6500)
+                }
+            }
+        }
         refresh()
         updateControls()
     }
@@ -234,65 +261,123 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun openRelapseRooter() {
-        val launchIntent = packageManager.getLaunchIntentForPackage("dev.verlari.relapse")
-        if (launchIntent == null) {
+    private fun showPairDialog() {
+        val port = EditText(this).apply {
+            hint = "Pairing port shown by Quest"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val code = EditText(this).apply {
+            hint = "Six-digit pairing code"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(port)
+            addView(code)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Pair SoundDeck with Quest")
+            .setMessage("Open Quest Settings > System > Developer > Wireless Debugging > Pair device with pairing code. Keep that pairing dialog open.")
+            .setView(form)
+            .setPositiveButton("Pair", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val p = port.text.toString().trim()
+                val c = code.text.toString().trim()
+                if (p.isBlank() || c.length != 6) {
+                    Toast.makeText(this, "Enter the pairing port and six-digit code.", Toast.LENGTH_LONG).show()
+                } else {
+                    dialog.dismiss()
+                    runRootTask("Pairing with Quest Wireless Debugging...") { rootController.pair(p, c) }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showConnectDialog() {
+        val port = EditText(this).apply {
+            hint = "Wireless Debugging port (not the pairing port)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getString(PREF_ADB_PORT, ""))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Connect to Quest ADB")
+            .setMessage("Return to the main Wireless Debugging screen and enter the port shown next to the headset address.")
+            .setView(port)
+            .setPositiveButton("Connect") { _, _ ->
+                val p = port.text.toString().trim()
+                runRootTask("Connecting to Quest ADB...") {
+                    val connected = rootController.connect(p)
+                    prefs.edit().putString(PREF_ADB_PORT, p).apply()
+                    val device = rootController.checkDevice(p)
+                    "$connected\\n$device"
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmRootThisBoot() {
+        val port = prefs.getString(PREF_ADB_PORT, "").orEmpty()
+        if (port.isBlank()) {
             AlertDialog.Builder(this)
-                .setTitle("ReLapse is not installed")
-                .setMessage(
-                    "Install and verify the ReLapse APK separately first. SoundDeck does not bundle its kernel exploit. " +
-                    "After ReLapse is installed, return here, tap Open ReLapse Rooter, use its ROOT THIS BOOT control, " +
-                    "then come back and tap Check Root."
-                )
+                .setTitle("ADB is not connected")
+                .setMessage("Tap Pair ADB, then Connect ADB before rooting.")
                 .setPositiveButton("OK", null)
                 .show()
             return
         }
-
-        try {
-            startActivity(launchIntent)
-        } catch (error: Exception) {
-            AlertDialog.Builder(this)
-                .setTitle("Could not open ReLapse")
-                .setMessage(error.localizedMessage ?: "Android could not launch ReLapse.")
-                .setPositiveButton("OK", null)
-                .show()
-        }
+        AlertDialog.Builder(this)
+            .setTitle("Root this boot?")
+            .setMessage(
+                "This runs the embedded ReLapse kernel root routine on your Quest 3 through Wireless ADB. " +
+                "It is a temporary, one-attempt-per-boot process and root is lost after a full reboot. " +
+                "A kernel exploit can crash or leave the headset needing recovery. " +
+                "SoundDeck first checks the device, exact build, and kernel; it refuses to run if they do not match. " +
+                "Continue only on your own Quest 3 and keep it charged."
+            )
+            .setPositiveButton("ROOT THIS BOOT") { _, _ ->
+                runRootTask("Checking Quest firmware before root...") { rootController.rootThisBoot(port) }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun checkRootStatus() {
-        if (!::rootStatus.isInitialized) return
-        rootStatus.text = "Checking whether ReLapse granted SoundDeck root access..."
+        val port = prefs.getString(PREF_ADB_PORT, "").orEmpty()
+        if (port.isBlank()) {
+            Toast.makeText(this, "Connect ADB first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runRootTask("Checking root status...") { rootController.checkRoot(port) }
+    }
+
+    private fun runRootTask(label: String, task: () -> String) {
+        if (rootBusy) {
+            Toast.makeText(this, "An ADB task is already running.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        rootBusy = true
+        rootStatus.text = label
         Thread {
-            var output = ""
-            var exitCode = -1
-            var failure: String? = null
             try {
-                val process = ProcessBuilder("su", "-c", "id -u")
-                    .redirectErrorStream(true)
-                    .start()
-                output = process.inputStream.bufferedReader().use { it.readText().trim() }
-                exitCode = process.waitFor()
+                val result = task()
+                runOnUiThread {
+                    rootStatus.text = result.takeLast(6500)
+                    rootBusy = false
+                    Toast.makeText(this, "ADB task finished.", Toast.LENGTH_LONG).show()
+                }
             } catch (error: Exception) {
-                failure = error.localizedMessage ?: error.javaClass.simpleName
-            }
-
-            val resultText = when {
-                failure != null ->
-                    "Root status: not available. $failure. ReLapse must complete its root step and grant SoundDeck permission."
-                exitCode == 0 && output.lines().lastOrNull()?.trim() == "0" ->
-                    "Root status: VERIFIED (uid 0). This confirms root permission only; microphone injection is not yet proven or enabled."
-                else ->
-                    "Root status: NOT VERIFIED. su returned: ${output.ifBlank { "no response" }}. Open ReLapse, complete its root step, approve SoundDeck if prompted, then check again."
-            }
-
-            runOnUiThread {
-                rootStatus.text = resultText
-                Toast.makeText(
-                    this,
-                    if (resultText.contains("VERIFIED (uid 0)")) "Root permission verified" else "Root not verified",
-                    Toast.LENGTH_LONG
-                ).show()
+                val message = error.localizedMessage ?: error.javaClass.simpleName
+                runOnUiThread {
+                    rootStatus.text = "$label\\nFAILED: $message".takeLast(6500)
+                    rootBusy = false
+                    Toast.makeText(this, "ADB task failed. See Root status.", Toast.LENGTH_LONG).show()
+                }
             }
         }.start()
     }
